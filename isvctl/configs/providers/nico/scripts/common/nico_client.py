@@ -114,7 +114,7 @@ def _request_oidc_token(
         form["scope"] = scope
 
     credentials = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
-    request = Request(
+    basic_request = Request(
         token_url,
         data=urlencode(form).encode(),
         headers={
@@ -124,17 +124,38 @@ def _request_oidc_token(
         method="POST",
     )
 
-    try:
+    def request_token(request: Request) -> dict[str, Any]:
         with urlopen(request, timeout=timeout) as response:
-            payload = json.loads(response.read().decode())
-    except HTTPError as e:
+            return json.loads(response.read().decode())
+
+    def auth_error(error: HTTPError) -> NicoAuthError:
         body = ""
-        if e.fp:
-            body = e.fp.read().decode(errors="replace")[:300]
-        detail = f"HTTP {e.code}"
+        if error.fp:
+            body = error.fp.read().decode(errors="replace")[:300]
+        detail = f"HTTP {error.code}"
         if body:
             detail = f"{detail}: {body}"
-        raise NicoAuthError(f"OIDC token request failed ({detail})") from e
+        return NicoAuthError(f"OIDC token request failed ({detail})")
+
+    try:
+        payload = request_token(basic_request)
+    except HTTPError as basic_error:
+        if basic_error.code != 401:
+            raise auth_error(basic_error) from basic_error
+
+        # Some Keycloak clients are configured for client_secret_post rather
+        # than HTTP Basic authentication. Retry the standards-compliant form
+        # used by the launchpad token helper when Basic is rejected.
+        form_request = Request(
+            token_url,
+            data=urlencode({**form, "client_id": client_id, "client_secret": client_secret}).encode(),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        try:
+            payload = request_token(form_request)
+        except HTTPError as form_error:
+            raise auth_error(form_error) from form_error
     except URLError as e:
         raise NicoAuthError(f"OIDC token request failed: {e.reason}") from e
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
