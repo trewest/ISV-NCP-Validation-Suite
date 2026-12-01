@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+
+# NICo BOOT01-04: boot a disposable instance from an existing iPXE Operating
+# System definition. The OS definition is deliberately not created or deleted by
+# this run; it is a provider-managed, site-synchronized resource.
+#
+# Required runtime environment:
+#   NICO_TEST_OPERATING_SYSTEM_ID  synced TemplatedIpxe OS definition
+#   NICO_TEST_TENANT_ID, NICO_TEST_VPC_ID
+#   NICO_TEST_MACHINE_ID or NICO_TEST_INSTANCE_TYPE_ID
+#   NICO_TEST_VPC_PREFIX_ID, NICO_TEST_INTERFACES_JSON, or NICO_TEST_AUTO_NETWORK=1
+#   NICO_ALLOW_DISPOSABLE_INSTANCE_CREATE=1
+#   NICO_ALLOW_INSTALL_CONFIG_CLEANUP=1
+#
+# The nvl72 OS definition currently used by the lab is:
+#   3403dd3c-83c3-474a-b62b-1aeaddf81ac4
+
+import:
+  - ../../../suites/image-registry.yaml
+
+version: "1.0"
+
+commands:
+  image_registry:
+    phases: ["test", "teardown"]
+    steps:
+      - name: boot_from_install_config
+        phase: test
+        continue_on_failure: true
+        command: "python3 ../scripts/instance/boot_from_install_config.py"
+        args:
+          - "--org"
+          - "{{org}}"
+          - "--site-id"
+          - "{{site_id}}"
+          - "--api-base"
+          - "{{nico_api_base}}"
+          - "--install-config-id"
+          - "{{install_config_id}}"
+        timeout: 1800
+
+      - name: cleanup_install_config_instance
+        phase: teardown
+        continue_on_failure: true
+        command: "python3 ../scripts/instance/cleanup_install_config_instance.py"
+        args:
+          - "--org"
+          - "{{org}}"
+          - "--site-id"
+          - "{{site_id}}"
+          - "--api-base"
+          - "{{nico_api_base}}"
+          - "--instance-id={{steps.boot_from_install_config.instance_id}}"
+        timeout: 900
+
+tests:
+  cluster_name: "nico-nvl72-image-registry"
+  description: "NICo NVL72 BOOT01-04: boot a disposable instance from a synced iPXE Operating System"
+
+  settings:
+    org: "{{env.NICO_ORGANIZATION}}"
+    site_id: "{{env.NICO_SITE_ID}}"
+    nico_api_base: "{{env.NICO_API_BASE}}"
+    install_config_id: "{{env.NICO_TEST_OPERATING_SYSTEM_ID}}"
+
+  validations:
+    bm_from_config:
+      step: boot_from_install_config
+      checks:
+        BmHostBootedFromInstallConfigCheck:
+          test_id: "BOOT01-04"
+          labels: ["image_registry", "offtake"]
+          requires: []
+          config_id: "{{install_config_id}}"
+          description: "Check a NICo instance boots from the selected iPXE Operating System"
+          compose:
+            - StepSuccessCheck
+            - FieldExistsCheck:
+                fields: ["instance_id", "config_id", "instance_state"]
+            - InstanceStateCheck:
+                expected_state: "running"
+
+  exclude:
+    labels: []
+    tests:
+      - CustomOsImageUploadedCheck
+      - CustomOsImageCrudCheck
+      - VmBootedFromCustomImageCheck
+      - VmFromCustomImageReadyCheck
+      - OsInstallConfigCrudCheck
+      - BmHostBootedFromCustomImageCheck
+      - CustomOsImageDeletedCheck
