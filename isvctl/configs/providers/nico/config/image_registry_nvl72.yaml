@@ -58,7 +58,7 @@ commands:
           - "--api-base"
           - "{{nico_api_base}}"
           - "--instance-id={{steps.boot_from_install_config.instance_id}}"
-        timeout: 900
+        timeout: 5400
 
 tests:
   cluster_name: "nico-nvl72-image-registry"

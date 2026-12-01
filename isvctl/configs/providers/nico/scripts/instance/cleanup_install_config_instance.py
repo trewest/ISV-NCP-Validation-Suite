@@ -32,7 +32,7 @@ from common.nico_client import NicoAuthError, forge_delete, forge_get, resolve_a
 CREATE_GUARD = "NICO_ALLOW_DISPOSABLE_INSTANCE_CREATE"
 CLEANUP_GUARD = "NICO_ALLOW_INSTALL_CONFIG_CLEANUP"
 POLL_INTERVAL_SECONDS = 5
-DEFAULT_TIMEOUT_SECONDS = 900
+DEFAULT_TIMEOUT_SECONDS = 5400
 
 
 def _env(name: str) -> str:
