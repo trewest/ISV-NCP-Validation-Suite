@@ -29,10 +29,10 @@ version: "1.0"
 
 commands:
   image_registry:
-    phases: ["test", "teardown"]
+    phases: ["setup", "test", "teardown"]
     steps:
       - name: boot_from_install_config
-        phase: test
+        phase: setup
         continue_on_failure: true
         command: "python3 ../scripts/instance/boot_from_install_config.py"
         args:
