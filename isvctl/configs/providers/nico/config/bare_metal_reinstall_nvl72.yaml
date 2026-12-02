@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not
+# use this file except in compliance with the License. You may obtain a copy of
+# the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+
+# NICo BMAAS08-01: release/sanitize and recreate an instance on the same
+# physical machine, then verify GPU visibility over SSH.
+#
+# This is NICo's equivalent of reinstall: NICo has no tenant-facing reinstall
+# operation. A normal instance release runs the sanitization and machine
+# cleanup workflow; the second instance creation boots the selected OS again.
+#
+# Required runtime environment:
+#   NICO_TEST_OPERATING_SYSTEM_ID
+#   NICO_TEST_TENANT_ID, NICO_TEST_VPC_ID, NICO_TEST_MACHINE_ID
+#   NICO_TEST_VPC_PREFIX_ID, NICO_TEST_INTERFACES_JSON, or NICO_TEST_AUTO_NETWORK=1
+#   NICO_TEST_SSH_KEY_GROUP_IDS (JSON array, if the target OS needs tenant SSH keys)
+#   NVL72_HOST, NVL72_SSH_KEY_FILE, NVL72_SSH_USER
+#   NICO_ALLOW_DISPOSABLE_INSTANCE_CREATE=1
+#   NICO_ALLOW_INSTALL_CONFIG_CLEANUP=1
+
+import:
+  - ../../../suites/bare_metal.yaml
+
+version: "1.0"
+
+commands:
+  bare_metal:
+    phases: ["setup", "test", "teardown"]
+    steps:
+      - name: reinstall_instance
+        phase: setup
+        continue_on_failure: true
+        command: "python3 ../scripts/instance/reinstall_gpu_instance.py"
+        args:
+          - "--org"
+          - "{{org}}"
+          - "--site-id"
+          - "{{site_id}}"
+          - "--api-base"
+          - "{{nico_api_base}}"
+        timeout: 5400
+
+      - name: cleanup_reinstall_instance
+        phase: teardown
+        continue_on_failure: true
+        command: "python3 ../scripts/instance/cleanup_install_config_instance.py"
+        args:
+          - "--org"
+          - "{{org}}"
+          - "--site-id"
+          - "{{site_id}}"
+          - "--api-base"
+          - "{{nico_api_base}}"
+          - "--instance-id={{steps.reinstall_instance.instance_id}}"
+        timeout: 5400
+
+tests:
+  cluster_name: "nico-nvl72-gpu-reinstall"
+  description: "NICo NVL72 BMAAS08-01: same-machine release/recreate GPU validation"
+
+  settings:
+    org: "{{env.NICO_ORGANIZATION}}"
+    site_id: "{{env.NICO_SITE_ID}}"
+    nico_api_base: "{{env.NICO_API_BASE}}"
+
+  validations:
+    reinstall_gpu:
+      step: reinstall_instance
+      checks:
+        BmGpusPresentAfterReinstallCheck:
+          test_id: "BMAAS08-01"
+          labels: ["bare_metal", "ssh", "gpu"]
+          expected_gpus: 4
+          host: "{{steps.reinstall_instance.host}}"
+          key_file: "{{steps.reinstall_instance.key_file}}"
+          user: "{{steps.reinstall_instance.ssh_user}}"
+          description: "Check the GPUs remain present after NICo release/recreate"
+          compose:
+            - GpuCheck
+
+  exclude:
+    labels: []
+    tests:
+      - BmHostRunningCheck
+      - BmHostListedCheck
+      - BmHostTaggedCheck
+      - BmTopologyPlacementCheck
+      - BmSerialConsoleCheck
+      - SerialConsoleRetentionCheck
+      - BmCloudInitCheck
+      - BmHostRunsExpectedImageCheck
+      - BmHostStateReportedCheck
+      - BmHostReadyCheck
+      - BmGpusPresentCheck
+      - BmVcpuPinningCheck
+      - BmPciBusCheck
+      - BmHostSoftwareCheck
+      - BmGpuStressCheck
+      - BmNcclCheck
+      - BmTrainingCheck
+      - BmNvlinkCheck
+      - BmInfiniBandCheck
+      - BmEthernetCheck
+      - BmGpuDriverCheck
+      - BmCpuInfoCheck
+      - BmContainerRuntimeCheck
+      - BmHostStoppedCheck
+      - BmHostStartedCheck
+      - BmIdentifierStableAfterStartCheck
+      - BmHostReadyAfterStartCheck
+      - BmGpusPresentAfterStartCheck
+      - BmHostRebootedCheck
+      - BmIdentifierStableAfterRebootCheck
+      - BmHostRunningAfterRebootCheck
+      - BmHostReadyAfterRebootCheck
+      - BmGpusPresentAfterRebootCheck
+      - BmHostPowerCycledCheck
+      - BmIdentifierStableAfterPowerCycleCheck
+      - BmHostRunningAfterPowerCycleCheck
+      - BmHostReadyAfterPowerCycleCheck
+      - BmGpusPresentAfterPowerCycleCheck
+      - BmHostRunningAfterReinstallCheck
+      - BmIdentifierStableAfterReinstallCheck
+      - BmHostReadyAfterReinstallCheck
+      - BmNimInferenceReadyCheck
+      - BmNimDeploymentDeletedCheck
+      - BmResourcesDeletedCheck
+      - BmHostTerminatedCheck
