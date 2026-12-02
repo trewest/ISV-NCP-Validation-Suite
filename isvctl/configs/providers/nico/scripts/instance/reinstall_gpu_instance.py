@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 import uuid
@@ -39,6 +40,8 @@ CREATE_GUARD = "NICO_ALLOW_DISPOSABLE_INSTANCE_CREATE"
 READY_STATUS = "Ready"
 POLL_INTERVAL_SECONDS = 5
 DEFAULT_TIMEOUT_SECONDS = 5400
+SSH_TIMEOUT_SECONDS = 300
+SSH_POLL_INTERVAL_SECONDS = 10
 
 
 def _env(name: str) -> str:
@@ -56,6 +59,62 @@ def _timeout_seconds() -> int:
     except ValueError:
         return DEFAULT_TIMEOUT_SECONDS
     return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+
+
+def _instance_ip(instance: dict[str, Any]) -> str:
+    """Return the first assigned tenant IP from an instance response."""
+    for key in ("publicIp", "public_ip", "ipAddress", "ip_address"):
+        value = instance.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+
+    interfaces = instance.get("interfaces", [])
+    if not isinstance(interfaces, list):
+        return ""
+    for interface in interfaces:
+        if not isinstance(interface, dict):
+            continue
+        addresses = interface.get("ipAddresses") or interface.get("ip_addresses") or []
+        if isinstance(addresses, str):
+            addresses = [addresses]
+        if isinstance(addresses, list):
+            for address in addresses:
+                if isinstance(address, str) and address.strip():
+                    return address.strip()
+    return ""
+
+
+def _wait_for_ssh(host: str, user: str, key_file: str, *, deadline: float) -> None:
+    """Wait until the recreated guest accepts the configured SSH key."""
+    if not host:
+        raise RuntimeError("Recreated NICo instance has no assigned tenant IP for SSH")
+    while True:
+        try:
+            completed = subprocess.run(
+                [
+                    "ssh",
+                    "-i",
+                    key_file,
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "StrictHostKeyChecking=no",
+                    "-o",
+                    "ConnectTimeout=10",
+                    f"{user}@{host}",
+                    "true",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            if completed.returncode == 0:
+                return
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"SSH to recreated guest {user}@{host} was not available before the reinstall timeout")
+        time.sleep(SSH_POLL_INTERVAL_SECONDS)
 
 
 def _with_auth(
@@ -182,9 +241,9 @@ def _result(
     status = str(instance.get("status") or "")
     same_machine = machine_id == original_machine_id
     ready = status == READY_STATUS
-    host = _env("NVL72_HOST")
-    key_file = _env("NVL72_SSH_KEY_FILE")
-    ssh_user = _env("NVL72_SSH_USER") or "ubuntu"
+    host = _instance_ip(instance)
+    key_file = _env("NICO_TEST_SSH_KEY_FILE")
+    ssh_user = _env("NICO_TEST_SSH_USER")
     result: dict[str, Any] = {
         "success": bool(instance_id and ready and same_machine and host and key_file),
         "platform": "nico",
@@ -208,8 +267,8 @@ def _result(
         result["error"] = f"NICo recreated instance status is {status!r}, expected {READY_STATUS!r}"
     elif not same_machine:
         result["error"] = f"NICo allocated machine {machine_id!r}, expected {original_machine_id!r}"
-    elif not host or not key_file:
-        result["error"] = "NVL72_HOST and NVL72_SSH_KEY_FILE are required for the GPU probe"
+    elif not host or not key_file or not ssh_user:
+        result["error"] = "The recreated instance did not provide an IP or the tenant SSH settings are missing"
     return result
 
 
@@ -240,6 +299,11 @@ def main() -> int:
     deadline = time.monotonic() + _timeout_seconds()
 
     try:
+        if not _env("NICO_TEST_SSH_KEY_FILE") or not _env("NICO_TEST_SSH_USER"):
+            raise ValueError("NICO_TEST_SSH_KEY_FILE and NICO_TEST_SSH_USER are required for the GPU probe")
+        if not _env("NICO_TEST_SSH_KEY_GROUP_IDS"):
+            raise ValueError("NICO_TEST_SSH_KEY_GROUP_IDS is required to inject the tenant SSH key")
+
         auth = resolve_auth()
         token_holder = {"token": auth.token}
 
@@ -295,6 +359,13 @@ def main() -> int:
             recreated_instance_id,
             token_holder,
             base_url=args.api_base,
+            deadline=deadline,
+        )
+        final_host = _instance_ip(final_instance)
+        _wait_for_ssh(
+            final_host,
+            _env("NICO_TEST_SSH_USER"),
+            _env("NICO_TEST_SSH_KEY_FILE"),
             deadline=deadline,
         )
         result = _result(
