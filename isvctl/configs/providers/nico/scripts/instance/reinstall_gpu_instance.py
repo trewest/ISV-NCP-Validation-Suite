@@ -193,7 +193,7 @@ def _create_instance(
 
     request["machineId"] = machine_id
     request["operatingSystemId"] = operating_system_id
-    request["userData"] = _guest_user_data()
+    # The selected OS definition owns the complete cloud-init payload.
     request["name"] = f"{request['name']}-{suffix}-{uuid.uuid4().hex[:6]}"
     return _with_auth(
         token_holder,
