@@ -84,6 +84,50 @@ def _instance_ip(instance: dict[str, Any]) -> str:
     return ""
 
 
+def _public_key() -> str:
+    """Resolve the public key to inject into the guest user-data."""
+    public_key_file = _env("NICO_TEST_SSH_PUBLIC_KEY_FILE")
+    if public_key_file:
+        return Path(public_key_file).read_text().strip()
+
+    public_key = _env("NICO_TEST_SSH_PUBLIC_KEY")
+    if public_key:
+        return public_key
+
+    key_file = _env("NICO_TEST_SSH_KEY_FILE")
+    if not key_file:
+        raise ValueError("NICO_TEST_SSH_KEY_FILE is required to derive the guest public key")
+    completed = subprocess.run(
+        ["ssh-keygen", "-y", "-f", key_file],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if completed.returncode != 0 or not completed.stdout.strip():
+        raise ValueError("could not derive a public key from NICO_TEST_SSH_KEY_FILE")
+    return completed.stdout.strip()
+
+
+def _guest_user_data() -> str:
+    """Build cloud-init user-data for the post-recreate SSH probe."""
+    user = _env("NICO_TEST_SSH_USER")
+    if not user:
+        raise ValueError("NICO_TEST_SSH_USER is required for the guest GPU probe")
+    public_key = _public_key()
+    return "\n".join(
+        [
+            "#cloud-config",
+            "users:",
+            "  - default",
+            f"  - name: {user}",
+            "    ssh_authorized_keys:",
+            f"      - {public_key}",
+            "",
+        ]
+    )
+
+
 def _wait_for_ssh(host: str, user: str, key_file: str, *, deadline: float) -> None:
     """Wait until the recreated guest accepts the configured SSH key."""
     if not host:
@@ -149,6 +193,7 @@ def _create_instance(
 
     request["machineId"] = machine_id
     request["operatingSystemId"] = operating_system_id
+    request["userData"] = _guest_user_data()
     request["name"] = f"{request['name']}-{suffix}-{uuid.uuid4().hex[:6]}"
     return _with_auth(
         token_holder,
@@ -301,9 +346,6 @@ def main() -> int:
     try:
         if not _env("NICO_TEST_SSH_KEY_FILE") or not _env("NICO_TEST_SSH_USER"):
             raise ValueError("NICO_TEST_SSH_KEY_FILE and NICO_TEST_SSH_USER are required for the GPU probe")
-        if not _env("NICO_TEST_SSH_KEY_GROUP_IDS"):
-            raise ValueError("NICO_TEST_SSH_KEY_GROUP_IDS is required to inject the tenant SSH key")
-
         auth = resolve_auth()
         token_holder = {"token": auth.token}
 
