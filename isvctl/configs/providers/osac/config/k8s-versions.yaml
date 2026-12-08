@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Read-only Kubernetes version support check against the shared OSAC catalog.
+# Authenticate the OSAC CLI against the private API. Keep its management
+# KUBECONFIG for token-script authentication and set KUBECTL to target the guest.
+
+version: "1.0"
+
+commands:
+  kubernetes:
+    steps:
+      - name: fetch_upstream_k8s_versions
+        phase: test
+        continue_on_failure: true
+        command: "python3 ../../../shared/k8s/fetch_upstream_versions.py"
+        output_schema: k8s_upstream_versions
+        timeout: 60
+
+      - name: list_k8s_versions
+        phase: test
+        command: "python3 ../scripts/k8s/list_k8s_versions.py"
+        output_schema: k8s_offered_versions
+        timeout: 600
+
+tests:
+  capability: kubernetes
+  cluster_name: "osac"
+  description: "OSAC Kubernetes version support"
+  validations:
+    k8s_versions:
+      checks:
+        K8sSupportedMinorVersionsCheck:
+          test_id: "K8S02-01"
+          step: list_k8s_versions
+          phase: test
+          upstream_cycles: "{{ steps.fetch_upstream_k8s_versions.cycles_json | default('', true) }}"
+          supported_minor_count: 3
+          availability_grace_days: 42
