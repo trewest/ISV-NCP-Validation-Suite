@@ -9,6 +9,7 @@ version: "1.0"
 
 commands:
   kubernetes:
+    phases: ["test"]
     steps:
       - name: fetch_upstream_k8s_versions
         phase: test
