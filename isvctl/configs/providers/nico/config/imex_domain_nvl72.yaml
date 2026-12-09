@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Read-only connectivity check for an existing IMEX domain.
+# NICO_IMEX_HOSTS: comma-separated SSH addresses matching domain member identities.
+# NICO_IMEX_SSH_KEY_FILE: SSH private key path; NICO_IMEX_SSH_USER: SSH username.
+# Hosts must have a running IMEX service and allow sudo for nvidia-imex-ctl.
+# The AWS reference probe uses SSH only; its required region is metadata here.
+# Its SSH helper disables host-key verification. No instances are provisioned.
+
+version: "1.0"
+
+commands:
+  bare_metal:
+    phases: ["test"]
+    steps:
+      - name: imex_domain
+        phase: test
+        command: "python3 ../../aws/scripts/network/imex_domain_test.py"
+        args:
+          - "--region=on-prem"
+          - "--node-ids={{imex_hosts}}"
+          - "--key-file={{imex_ssh_key_file}}"
+          - "--ssh-user={{imex_ssh_user}}"
+          - "--domain-id=gb300-parking-lot"
+        output_schema: imex_domain
+        timeout: 300
+
+tests:
+  capability: bare_metal
+  cluster_name: "nico-gb300-parking-lot"
+  description: "NICo GB300 manually configured IMEX domain connectivity"
+
+  settings:
+    imex_hosts: "{{env.NICO_IMEX_HOSTS | default('', true)}}"
+    imex_ssh_key_file: "{{env.NICO_IMEX_SSH_KEY_FILE | default('', true)}}"
+    imex_ssh_user: "{{env.NICO_IMEX_SSH_USER | default('', true)}}"
+
+  validations:
+    fabric_topology:
+      checks:
+        ImexDomainConnectivityCheck:
+          test_id: "SDN21-01"
+          step: imex_domain
