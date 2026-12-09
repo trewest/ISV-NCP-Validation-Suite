@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Destructive: stops IMEX on the target, observes it from the survivor, and
+# attempts to restore it. Use only on an idle, explicitly reserved domain.
+# NICO_IMEX_DEPARTURE_TARGET and NICO_IMEX_DEPARTURE_OBSERVER must each name
+# one distinct domain member; no member is selected automatically.
+# NICO_IMEX_SSH_KEY_FILE and NICO_IMEX_SSH_USER provide SSH credentials.
+# The AWS reference probe disables SSH host-key verification.
+
+version: "1.0"
+
+commands:
+  bare_metal:
+    phases: ["test"]
+    steps:
+      - name: imex_departure
+        phase: test
+        command: "python3 ../../aws/scripts/network/imex_departure_test.py"
+        args:
+          - "--region=on-prem"
+          - "--target-node={{imex_departure_target}}"
+          - "--observer-node={{imex_departure_observer}}"
+          - "--key-file={{imex_ssh_key_file}}"
+          - "--ssh-user={{imex_ssh_user}}"
+        output_schema: imex_departure
+        timeout: 300
+
+tests:
+  capability: bare_metal
+  cluster_name: "nico-gb300-parking-lot"
+  description: "NICo GB300 IMEX node departure"
+
+  settings:
+    imex_departure_target: "{{env.NICO_IMEX_DEPARTURE_TARGET | default('', true)}}"
+    imex_departure_observer: "{{env.NICO_IMEX_DEPARTURE_OBSERVER | default('', true)}}"
+    imex_ssh_key_file: "{{env.NICO_IMEX_SSH_KEY_FILE | default('', true)}}"
+    imex_ssh_user: "{{env.NICO_IMEX_SSH_USER | default('', true)}}"
+
+  validations:
+    fabric_topology:
+      checks:
+        ImexNodeDepartureCheck:
+          test_id: "SDN19-01"
+          step: imex_departure
