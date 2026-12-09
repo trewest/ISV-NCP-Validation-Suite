@@ -28,7 +28,7 @@ commands:
 
 tests:
   capability: bare_metal
-  cluster_name: "nico-gb300-parking-lot"
+  cluster_name: "nico-gb300"
   description: "NICo GB300 IMEX node departure"
 
   settings:

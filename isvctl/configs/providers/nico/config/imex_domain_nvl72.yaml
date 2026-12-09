@@ -22,13 +22,14 @@ commands:
           - "--node-ids={{imex_hosts}}"
           - "--key-file={{imex_ssh_key_file}}"
           - "--ssh-user={{imex_ssh_user}}"
-          - "--domain-id=gb300-parking-lot"
+          # The reference probe derives a label from the configured members.
+          - "--domain-id="
         output_schema: imex_domain
         timeout: 300
 
 tests:
   capability: bare_metal
-  cluster_name: "nico-gb300-parking-lot"
+  cluster_name: "nico-gb300"
   description: "NICo GB300 manually configured IMEX domain connectivity"
 
   settings:
