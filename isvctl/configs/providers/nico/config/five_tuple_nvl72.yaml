@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Changes the NSGs on two explicitly selected existing instances. Requires
+# approval, independent recovery access, and a new journal path.
+# The operator must coordinate exclusive NSG changes on both instances and
+# their VPC for the duration; NICo REST updates do not provide a compare-and-swap.
+# Cleanup must check NICo API state and repeat the test flows; those checks do
+# not independently prove that every hardware-offloaded rule was removed.
+# The test uses TCP ports 18443/18444 and UDP port 18443 on both hosts;
+# bounded temporary listeners can run for up to 60 minutes after interruption.
+# It requires non-interactive trusted SSH to both hosts and the gateway, sudo
+# tcpdump on host B, and tcpdump on the gateway. No credentials go in this file.
+#
+# Required environment: NICO_ALLOW_FIVE_TUPLE_NSG=1,
+# NICO_FIVE_TUPLE_SITE_ID, NICO_FIVE_TUPLE_INSTANCE_A/B,
+# NICO_FIVE_TUPLE_HOST_A/B, NICO_FIVE_TUPLE_SSH_USER,
+# NICO_FIVE_TUPLE_LOCAL_SOURCE, NICO_FIVE_TUPLE_NAT_SOURCE,
+# NICO_FIVE_TUPLE_GATEWAY (user@host), NICO_FIVE_TUPLE_GATEWAY_INTERFACE,
+# and NICO_FIVE_TUPLE_JOURNAL (a new, persistent file path).
+# Optional NICO_FIVE_TUPLE_SSH_KEY_FILE selects the host SSH private key;
+# gateway SSH continues to use its own configured identity.
+# An interrupted or uncertain mutation requires checking the journal manually.
+
+version: "1.0"
+
+commands:
+  bare_metal:
+    phases: ["test"]
+    steps:
+      - name: five_tuple_filtering
+        phase: test
+        command: "python3 ../scripts/network/five_tuple_filtering.py"
+        output_schema: five_tuple_filtering
+        timeout: 4200
+
+tests:
+  capability: bare_metal
+  cluster_name: "nico-gb300"
+  description: "NICo instance NSG five-tuple filtering"
+  validations:
+    network:
+      checks:
+        FiveTupleFilteringCheck:
+          test_id: "SEC15-01"
+          step: five_tuple_filtering
+          required_dimensions: ["protocol", "source_ip", "destination_ip", "source_port", "destination_port"]
