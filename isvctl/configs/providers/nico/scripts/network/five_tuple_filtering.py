@@ -532,9 +532,10 @@ def main() -> int:
             policy_rule(flow, "DENY", 110 + index, dimension) for index, (dimension, _, flow) in enumerate(variants)
         )
         for direction in ("INGRESS", "EGRESS"):
-            for prefix in ("0.0.0.0/0", "::/0"):
+            for prefix, version in (("0.0.0.0/0", "ipv4"), ("::/0", "ipv6")):
                 rules.append(
                     {
+                        "name": f"allow-{direction.lower()}-{version}",
                         "direction": direction,
                         "protocol": "ANY",
                         "action": "PERMIT",
