@@ -30,6 +30,7 @@ SOURCE_PORT = 43101
 ALT_SOURCE_PORT = 43102
 POLL_SECONDS = 3
 TIMEOUT_SECONDS = 300
+NSG_READY_TIMEOUT_SECONDS = 600
 
 RESPONDER = r"""
 import select, socket, sys, time
@@ -562,16 +563,19 @@ def main() -> int:
         group_created = True
         mutation_uncertain = False
         record("created")
-        deadline = time.monotonic() + TIMEOUT_SECONDS
+        deadline = time.monotonic() + NSG_READY_TIMEOUT_SECONDS
+        last_status = "unknown"
         while time.monotonic() < deadline:
             group = nico("network-security-group", "get", group_id)
-            if group.get("status") == "Ready":
+            status = group.get("status")
+            last_status = status if status in ("Pending", "Provisioning", "Ready", "Error", "Deleting") else "unknown"
+            if status == "Ready":
                 break
-            if group.get("status") in ("Error", "Deleting"):
+            if status in ("Error", "Deleting"):
                 raise RuntimeError("test NSG did not become Ready")
             time.sleep(POLL_SECONDS)
         else:
-            raise TimeoutError("test NSG did not become Ready")
+            raise TimeoutError(f"test NSG did not become Ready (last status: {last_status})")
         for target in targets:
             group = nico("network-security-group", "get", group_id)
             verify_policy(group, group_id, group_name, site, rules)
