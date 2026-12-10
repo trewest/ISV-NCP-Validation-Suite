@@ -31,6 +31,7 @@ ALT_SOURCE_PORT = 43102
 POLL_SECONDS = 3
 TIMEOUT_SECONDS = 300
 NSG_READY_TIMEOUT_SECONDS = 600
+NSG_PROPAGATION_TIMEOUT_SECONDS = 600
 
 RESPONDER = r"""
 import select, socket, sys, time
@@ -382,7 +383,8 @@ def dpu_state(site: str, dpu: str, instance: str, host: str) -> str | None:
 
 def wait_for_state(site: str, targets: list[dict[str, str]], group_id: str | None) -> None:
     """Wait for REST attachment and resolved DPU interface configuration."""
-    deadline = time.monotonic() + TIMEOUT_SECONDS
+    timeout = NSG_PROPAGATION_TIMEOUT_SECONDS if group_id else TIMEOUT_SECONDS
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         ready = True
         for target in targets:
