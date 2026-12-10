@@ -5,6 +5,7 @@
 # approval, independent recovery access, and a new journal path.
 # The operator must coordinate exclusive NSG changes on both instances and
 # their VPC for the duration; NICo REST updates do not provide a compare-and-swap.
+# The NSG's complete rule set is read back before each attachment.
 # Cleanup must check NICo API state and repeat the test flows; those checks do
 # not independently prove that every hardware-offloaded rule was removed.
 # The test uses TCP ports 18443/18444 and UDP port 18443 on both hosts;

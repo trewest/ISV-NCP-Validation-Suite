@@ -301,6 +301,67 @@ def policy_rule(flow: dict[str, Any], action: str, priority: int, name: str) -> 
     }
 
 
+def verify_policy(group: dict[str, Any], group_id: str, name: str, site: str, expected: list[dict[str, Any]]) -> None:
+    """Fail closed unless the ready NSG contains exactly the intended policy."""
+    fields = {
+        "name",
+        "direction",
+        "protocol",
+        "action",
+        "priority",
+        "sourcePrefix",
+        "destinationPrefix",
+        "sourcePortRange",
+        "destinationPortRange",
+    }
+
+    def normalize(rule: Any) -> tuple[Any, ...]:
+        if not isinstance(rule, dict) or any(value is not None for key, value in rule.items() if key not in fields):
+            raise ValueError("unexpected rule")
+        if type(rule.get("priority")) is not int or not isinstance(rule.get("name"), (str, type(None))):
+            raise ValueError("invalid rule identity")
+        values: list[Any] = [rule.get("name"), rule["priority"]]
+        for key in ("direction", "protocol", "action"):
+            if not isinstance(rule.get(key), str):
+                raise ValueError("invalid rule enum")
+            values.append(rule[key].upper())
+        for key in ("sourcePrefix", "destinationPrefix"):
+            if not isinstance(rule.get(key), str):
+                raise ValueError("invalid rule prefix")
+            values.append(str(ipaddress.ip_network(rule[key], strict=True)))
+        for key in ("sourcePortRange", "destinationPortRange"):
+            port = rule.get(key)
+            if port is None:
+                values.append(None)
+            elif isinstance(port, str) and re.fullmatch(r"\d{1,5}(?:-\d{1,5})?", port):
+                start, _, end = port.partition("-")
+                bounds = (int(start), int(end or start))
+                if not 0 <= bounds[0] <= bounds[1] <= 65535:
+                    raise ValueError("invalid rule port range")
+                values.append(bounds)
+            else:
+                raise ValueError("invalid rule port range")
+        return tuple(values)
+
+    if (
+        group.get("id") != group_id
+        or group.get("name") != name
+        or group.get("siteId") != site
+        or group.get("status") != "Ready"
+        or group.get("statefulEgress") is not False
+        or not isinstance(group.get("rules"), list)
+    ):
+        raise RuntimeError("ready NSG identity or policy is unavailable")
+    try:
+        actual = [normalize(rule) for rule in group["rules"]]
+        intended = [normalize(rule) for rule in expected]
+        # Compare multisets without relying on the API's ordering of rules.
+        if len(actual) != len(intended) or any(actual.count(rule) != intended.count(rule) for rule in intended):
+            raise ValueError("rules differ")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError("ready NSG policy does not match the intended rules") from exc
+
+
 def dpu_state(site: str, dpu: str, instance: str, host: str) -> str | None:
     """Return the NSG in the resolved configuration for the selected interface."""
     value = nico("dpu-machine", "get", "--site-id", site, "--include-network-config=true", dpu)
@@ -512,6 +573,8 @@ def main() -> int:
         else:
             raise TimeoutError("test NSG did not become Ready")
         for target in targets:
+            group = nico("network-security-group", "get", group_id)
+            verify_policy(group, group_id, group_name, site, rules)
             current = nico("instance", "get", target["instance"])
             vpc = nico("vpc", "get", target["vpc"])
             if (
